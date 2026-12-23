@@ -19,7 +19,7 @@ klient ──TCP──> accept() ──> osobny wątek ──> szukanie pokoju �
 ## Uruchomienie
 
 ```
-gcc -Wall -Wextra -pthread -o server server.c
+gcc -Wall -Wextra -pthread -o server Recepcja.c
 ./server
 ```
 
@@ -33,7 +33,7 @@ Wpisz rozmiar i Enter: `0` zwykły, `1` rodzinny, `2` apartament, `3` prezydenck
 
 ```
 2
-Oto klucz do pokoju: 17 w rozmiarze apartament
+Here is the key to room: 17 of size apartment
 ```
 
 ## Problemy, które rozwiązałem
