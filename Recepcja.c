@@ -14,18 +14,18 @@
 enum room_size{
     REGULAR,
     FAMILY_SIZE,
-    APARTAMENT,
+    APARTMENT,
     PRESIDENT
 };
-const char* parse_rozmiar(enum room_size size)
+const char* parse_size(enum room_size size)
 {
     switch(size){
-        case REGULAR:     return "zwykly";
-        case FAMILY_SIZE: return "rodzinny";
-        case APARTAMENT:  return "apartament";
-        case PRESIDENT:   return "prezydencki";
+        case REGULAR:     return "regular";
+        case FAMILY_SIZE: return "family";
+        case APARTMENT:  return "apartment";
+        case PRESIDENT:   return "presidential";
     }
-    return "nieznany";
+    return "unknown";
 }
 struct room{
     int room_number;
@@ -33,9 +33,9 @@ struct room{
     enum room_size size;
 };
 
-struct klient_args{
+struct client_args{
     pthread_mutex_t* mutexes;
-    int klient_fd;
+    int client_fd;
     int room_count;
     struct room* rooms;
 };
@@ -58,74 +58,74 @@ void free_rooms(struct room* rooms)
     free(rooms);
 }
 
-int czytaj_klienta(int fd)
+int read_client(int fd)
 {
     char buffer[1024];
     int n = read(fd,buffer,1024);
-    int rozmiar;
+    int size;
     if(n>0){
-        rozmiar =  buffer[0]-'0';
+        size =  buffer[0]-'0';
     }else{
         return -1;
     }
-    if(rozmiar>=0 && rozmiar<ROOM_SIZES)
+    if(size>=0 && size<ROOM_SIZES)
     {
-        return rozmiar;
+        return size;
     }else{
         return -1;
     }
 }
-void* obsluz_klienta(void* args)
+void* handle_client(void* args)
 {
-    struct klient_args* k = args;
-    int rozmiar_pokoju = czytaj_klienta(k->klient_fd);
-    int poszukiwany_rozmiar = rozmiar_pokoju;
-    int znaleziony_rozmiar;
-    if(rozmiar_pokoju==-1){
-       dprintf(k->klient_fd,"podales zly rozmiar pokoju dla naszego hotelu :(");
-       close(k->klient_fd);
+    struct client_args* k = args;
+    int room_size = read_client(k->client_fd);
+    int requested_size = room_size;
+    int found_size;
+    if(room_size==-1){
+       dprintf(k->client_fd,"you provided an invalid room size for our hotel :(");
+       close(k->client_fd);
         free(k);
         return NULL;
     }
 
-    int znaleziono = 0;
-    int przeszukano=0;
-    int id_znalezionego_pokoju;
-    while(rozmiar_pokoju < ROOM_SIZES && znaleziono==0)
+    int found = 0;
+    int searched=0;
+    int found_room_id;
+    while(room_size < ROOM_SIZES && found==0)
     {
         for(int i=0;i<k->room_count;i++)
         {
             pthread_mutex_lock(&k->mutexes[i]);
-            if(k->rooms[i].size == rozmiar_pokoju){
+            if(k->rooms[i].size == room_size){
                 if(k->rooms[i].free==0){
                     k->rooms[i].free = 1;
-                    //zwroc do klienta numer pokoju i rozmiar 
-                    // i wiadomosc 
-                    znaleziono = 1;
-                    id_znalezionego_pokoju = k->rooms[i].room_number;
+                    //return the room number and size to the client 
+                    // and a message 
+                    found = 1;
+                    found_room_id = k->rooms[i].room_number;
                     pthread_mutex_unlock(&k->mutexes[i]);
-                     znaleziony_rozmiar = rozmiar_pokoju;
+                     found_size = room_size;
                     break;
                 }
             }
             pthread_mutex_unlock(&k->mutexes[i]);
         }
-        rozmiar_pokoju++;
-        przeszukano++;
+        room_size++;
+        searched++;
     }
-    if(znaleziono==0){
-        //zwroc wiadomosc ze wszsyrko jest zajete musi poczekac 
-       dprintf(k->klient_fd," niestety w naszym hotelu wszystko jest narazie zarezerowane :(");
+    if(found==0){
+        //return a message that everything is taken, the client has to wait 
+       dprintf(k->client_fd," unfortunately everything in our hotel is currently booked :(");
 
     }else{
-      if(znaleziony_rozmiar == poszukiwany_rozmiar)
+      if(found_size == requested_size)
       {
-       dprintf(k->klient_fd,"Oto klucz do pokoju: %d w rozmiarze %s",id_znalezionego_pokoju,parse_rozmiar(znaleziony_rozmiar));
+       dprintf(k->client_fd,"Here is the key to room: %d of size %s",found_room_id,parse_size(found_size));
       }else{
-       dprintf(k->klient_fd,"Oto prezent od hotelu, Awansowalismy twoj pokoj: Oto klucz do pokoju: %d w rozmiarze %s",id_znalezionego_pokoju,parse_rozmiar(znaleziony_rozmiar));
+       dprintf(k->client_fd,"Here is a gift from the hotel, We upgraded your room: Here is the key to room: %d of size %s",found_room_id,parse_size(found_size));
       }
     }
-    close(k->klient_fd);
+    close(k->client_fd);
     free(k);
     return NULL;
 }
@@ -154,22 +154,22 @@ int main(void)
         pthread_mutex_init(&room_mutexes[i],NULL);
     }
 
-    pthread_t klient_ids[10];
+    pthread_t client_ids[10];
     for(int i=0;i<10;i++)
     {
-        int klient = accept(fd,NULL,NULL);
-        printf("Nowy klient\n");
-        struct klient_args* klient_arg = malloc(sizeof(struct klient_args));
-        klient_arg->klient_fd = klient;
-        klient_arg->mutexes = room_mutexes;
-        klient_arg->room_count = room_number;
-        klient_arg->rooms = rooms;
-        pthread_create(&klient_ids[i],NULL,obsluz_klienta,klient_arg);
+        int client = accept(fd,NULL,NULL);
+        printf("New client\n");
+        struct client_args* client_arg = malloc(sizeof(struct client_args));
+        client_arg->client_fd = client;
+        client_arg->mutexes = room_mutexes;
+        client_arg->room_count = room_number;
+        client_arg->rooms = rooms;
+        pthread_create(&client_ids[i],NULL,handle_client,client_arg);
         
     }
     for(int i=0;i<10;i++)
     {
-        pthread_join(klient_ids[i],NULL);
+        pthread_join(client_ids[i],NULL);
     }
     close(fd);
     free_rooms(rooms);
