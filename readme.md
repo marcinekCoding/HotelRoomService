@@ -1,0 +1,65 @@
+# Hotel: wielowątkowy serwer TCP w C
+
+Serwer rezerwacji pokoi napisany w C na gniazdach POSIX, bez zewnętrznych bibliotek. Klient łączy się przez sieć, wybiera rozmiar pokoju i dostaje numer wolnego pokoju. Wielu klientów może rezerwować jednocześnie, a żaden pokój nie trafi do dwóch osób.
+
+Powstał na moim własnym serwerze: starym komputerze, na którym zainstalowałem Debiana.
+
+## Jak to działa
+
+```
+klient ──TCP──> accept() ──> osobny wątek ──> szukanie pokoju ──> odpowiedź
+                                                   │
+                                          mutex na każdy pokój
+```
+
+- Każdy klient ma własny wątek, więc jeden wolny klient nie blokuje pozostałych.
+- Każdy pokój ma własny mutex, więc różne pokoje można rezerwować równocześnie.
+- Gdy brakuje pokoju w wybranym rozmiarze, klient dostaje większy.
+
+## Uruchomienie
+
+```
+gcc -Wall -Wextra -pthread -o server server.c
+./server
+```
+
+W drugim terminalu:
+
+```
+nc 127.0.0.1 8080
+```
+
+Wpisz rozmiar i Enter: `0` zwykły, `1` rodzinny, `2` apartament, `3` prezydencki.
+
+```
+2
+Oto klucz do pokoju: 17 w rozmiarze apartament
+```
+
+## Problemy, które rozwiązałem
+
+**Dwie osoby w jednym pokoju.** Sprawdzenie, czy pokój jest wolny, i jego zajęcie odbywają się pod jednym mutexem. Rozdzielone pozwoliłyby dwóm wątkom zająć ten sam pokój.
+
+**Wątki nadpisujące sobie dane.** Argumenty wątku na stosie pętli byłyby nadpisywane przez kolejnego klienta. Każdy klient ma więc własną strukturę na stercie, którą zwalnia jego wątek.
+
+**Wolny klient blokujący pokój.** Odpowiedź jest wysyłana dopiero po zwolnieniu mutexa.
+
+**Serwer, który nie wstawał bez klawiatury.** Po odłączeniu monitora i klawiatury serwer znikał z sieci. Przyczyną nie była sieć: BIOS zatrzymywał start i czekał na klawisz F1.
+
+## Serwer
+
+- Debian 13 na Intel Core i7-2600K, 16 GB RAM
+- zdalne zarządzanie przez SSH z kluczem Ed25519
+
+## Ograniczenia
+
+- Program kończy się po obsłużeniu 10 klientów.
+- Rezerwacje są w pamięci i znikają po restarcie.
+- Połączenie nie jest szyfrowane, więc serwer działa tylko w sieci lokalnej.
+
+## Plany
+
+- [ ] praca bez limitu klientów
+- [ ] uruchamianie jako usługa systemd
+- [ ] zapis rezerwacji do pliku
+- [ ] obsługa HTTP, czyli rezerwacja z przeglądarki
