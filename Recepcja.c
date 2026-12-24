@@ -5,6 +5,7 @@
 #include <netinet/in.h>
 #include <time.h>
 #include <pthread.h>
+#include <signal.h>
 
 #define PORT 8080
 #define ERR(s) (perror(s), exit(EXIT_FAILURE))
