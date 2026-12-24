@@ -29,11 +29,16 @@ W drugim terminalu:
 nc 127.0.0.1 8080
 ```
 
-Wpisz rozmiar i Enter: `0` zwykły, `1` rodzinny, `2` apartament, `3` prezydencki.
+Serwer wita gościa i wypisuje dostępne rozmiary. Wpisz numer i Enter: `0` zwykły, `1` rodzinny, `2` apartament, `3` prezydencki.
 
 ```
-2
-Here is the key to room: 17 of size apartment
+Welcome to our hotel! Please choose a room size:
+0 - regular
+1 - family
+2 - apartment
+3 - presidential
+Your choice: 2
+Here is the key to room: 3 of size apartment
 ```
 
 ## Problemy, które rozwiązałem
@@ -53,13 +58,12 @@ Here is the key to room: 17 of size apartment
 
 ## Ograniczenia
 
-- Program kończy się po obsłużeniu 10 klientów.
 - Rezerwacje są w pamięci i znikają po restarcie.
 - Połączenie nie jest szyfrowane, więc serwer działa tylko w sieci lokalnej.
 
 ## Plany
 
-- [ ] praca bez limitu klientów
+- [x] praca bez limitu klientów
 - [ ] uruchamianie jako usługa systemd
 - [ ] zapis rezerwacji do pliku
 - [ ] obsługa HTTP, czyli rezerwacja z przeglądarki

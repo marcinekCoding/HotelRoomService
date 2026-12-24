@@ -58,6 +58,16 @@ void free_rooms(struct room* rooms)
     free(rooms);
 }
 
+void write_options(int fd)
+{
+    dprintf(fd,"Welcome to our hotel! Please choose a room size:\n");
+    for(int i=0;i<ROOM_SIZES;i++)
+    {
+        dprintf(fd,"%d - %s\n",i,parse_size(i));
+    }
+    dprintf(fd,"Your choice: ");
+}
+
 int read_client(int fd)
 {
     char buffer[1024];
@@ -78,11 +88,12 @@ int read_client(int fd)
 void* handle_client(void* args)
 {
     struct client_args* k = args;
+    write_options(k->client_fd);
     int room_size = read_client(k->client_fd);
     int requested_size = room_size;
     int found_size;
     if(room_size==-1){
-       dprintf(k->client_fd,"you provided an invalid room size for our hotel :(");
+       dprintf(k->client_fd,"you provided an invalid room size for our hotel :(\n");
        close(k->client_fd);
         free(k);
         return NULL;
@@ -115,14 +126,14 @@ void* handle_client(void* args)
     }
     if(found==0){
         //return a message that everything is taken, the client has to wait 
-       dprintf(k->client_fd," unfortunately everything in our hotel is currently booked :(");
+       dprintf(k->client_fd," unfortunately everything in our hotel is currently booked :(\n");
 
     }else{
       if(found_size == requested_size)
       {
-       dprintf(k->client_fd,"Here is the key to room: %d of size %s",found_room_id,parse_size(found_size));
+       dprintf(k->client_fd,"Here is the key to room: %d of size %s\n",found_room_id,parse_size(found_size));
       }else{
-       dprintf(k->client_fd,"Here is a gift from the hotel, We upgraded your room: Here is the key to room: %d of size %s",found_room_id,parse_size(found_size));
+       dprintf(k->client_fd,"Here is a gift from the hotel, We upgraded your room: Here is the key to room: %d of size %s\n",found_room_id,parse_size(found_size));
       }
     }
     close(k->client_fd);
@@ -131,6 +142,7 @@ void* handle_client(void* args)
 }
 int main(void)
 {
+    signal(SIGPIPE,SIG_IGN); // ignoruje jak klient sie rozlaczy
     int fd = socket(AF_INET, SOCK_STREAM, 0);
     if (fd == -1) ERR("socket");
 
@@ -140,13 +152,13 @@ int main(void)
 
     struct sockaddr_in addr = {0};
     addr.sin_family = AF_INET;
-    addr.sin_port = htons(8080);
+    addr.sin_port = htons(PORT);
     addr.sin_addr.s_addr = htonl(INADDR_ANY);
     int bd = bind(fd,(struct sockaddr*)&addr,sizeof(addr));
     if(bd == -1) ERR("bind");
 
     listen(fd,16);
-    int room_number = 50;
+    int room_number = 5;
     struct room* rooms = create_rooms(room_number);
     pthread_mutex_t room_mutexes[room_number];
     for(int i=0;i<room_number;i++)
@@ -154,24 +166,18 @@ int main(void)
         pthread_mutex_init(&room_mutexes[i],NULL);
     }
 
-    pthread_t client_ids[10];
-    for(int i=0;i<10;i++)
+    while(1)
     {
         int client = accept(fd,NULL,NULL);
         printf("New client\n");
+        pthread_t client_id;
         struct client_args* client_arg = malloc(sizeof(struct client_args));
         client_arg->client_fd = client;
         client_arg->mutexes = room_mutexes;
         client_arg->room_count = room_number;
         client_arg->rooms = rooms;
-        pthread_create(&client_ids[i],NULL,handle_client,client_arg);
+        pthread_create(&client_id,NULL,handle_client,client_arg);
+        pthread_detach(client_id);
         
     }
-    for(int i=0;i<10;i++)
-    {
-        pthread_join(client_ids[i],NULL);
-    }
-    close(fd);
-    free_rooms(rooms);
-    return 0;
 }
