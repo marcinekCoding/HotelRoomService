@@ -101,7 +101,6 @@ void* handle_client(void* args)
     }
 
     int found = 0;
-    int searched=0;
     int found_room_id;
     while(room_size < ROOM_SIZES && found==0)
     {
@@ -123,7 +122,6 @@ void* handle_client(void* args)
             pthread_mutex_unlock(&k->mutexes[i]);
         }
         room_size++;
-        searched++;
     }
     if(found==0){
         //return a message that everything is taken, the client has to wait 
