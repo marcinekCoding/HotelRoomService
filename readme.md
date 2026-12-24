@@ -15,6 +15,7 @@ klient ──TCP──> accept() ──> osobny wątek ──> szukanie pokoju �
 - Każdy klient ma własny wątek, więc jeden wolny klient nie blokuje pozostałych.
 - Każdy pokój ma własny mutex, więc różne pokoje można rezerwować równocześnie.
 - Gdy brakuje pokoju w wybranym rozmiarze, klient dostaje większy.
+- Ctrl+C zamyka serwer: czekający klienci dostają wiadomość, a zasoby są zwalniane.
 
 ## Uruchomienie
 
@@ -48,6 +49,8 @@ Here is the key to room: 3 of size apartment
 **Wątki nadpisujące sobie dane.** Argumenty wątku na stosie pętli byłyby nadpisywane przez kolejnego klienta. Każdy klient ma więc własną strukturę na stercie, którą zwalnia jego wątek.
 
 **Wolny klient blokujący pokój.** Odpowiedź jest wysyłana dopiero po zwolnieniu mutexa.
+
+**Zamykanie w trakcie rezerwacji.** Osobny wątek odbiera SIGINT przez `sigwait` i ustawia flagę `stop`. Główna pętla używa `poll` z limitem czasu, więc nie utknie w `accept`. Pamięć pokoi jest zwalniana dopiero, gdy licznik aktywnych klientów spadnie do zera.
 
 **Serwer, który nie wstawał bez klawiatury.** Po odłączeniu monitora i klawiatury serwer znikał z sieci. Przyczyną nie była sieć: BIOS zatrzymywał start i czekał na klawisz F1.
 

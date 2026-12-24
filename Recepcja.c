@@ -6,10 +6,50 @@
 #include <time.h>
 #include <pthread.h>
 #include <signal.h>
+#include <poll.h>
 
 #define PORT 8080
 #define ERR(s) (perror(s), exit(EXIT_FAILURE))
 #define ROOM_SIZES 4
+#define POLL_MS 500
+
+pthread_mutex_t stop_mutex = PTHREAD_MUTEX_INITIALIZER;
+pthread_cond_t clients_done = PTHREAD_COND_INITIALIZER;
+int stop = 0;
+int active_clients = 0;
+
+int should_stop(void)
+{
+    pthread_mutex_lock(&stop_mutex);
+    int result = stop;
+    pthread_mutex_unlock(&stop_mutex);
+    return result;
+}
+
+void client_started(void)
+{
+    pthread_mutex_lock(&stop_mutex);
+    active_clients++;
+    pthread_mutex_unlock(&stop_mutex);
+}
+
+void client_finished(void)
+{
+    pthread_mutex_lock(&stop_mutex);
+    active_clients--;
+    if(active_clients==0) pthread_cond_signal(&clients_done);
+    pthread_mutex_unlock(&stop_mutex);
+}
+
+int wait_for_fd(int fd)
+{
+    struct pollfd p = {.fd = fd, .events = POLLIN};
+    while(!should_stop())
+    {
+        if(poll(&p,1,POLL_MS) > 0) return 1;
+    }
+    return 0;
+}
 
 
 enum room_size{
@@ -90,6 +130,13 @@ void* handle_client(void* args)
 {
     struct client_args* k = args;
     write_options(k->client_fd);
+    if(!wait_for_fd(k->client_fd)){
+        dprintf(k->client_fd,"\nThe hotel is closing, please come back later\n");
+        close(k->client_fd);
+        free(k);
+        client_finished();
+        return NULL;
+    }
     int room_size = read_client(k->client_fd);
     int requested_size = room_size;
     int found_size;
@@ -97,6 +144,7 @@ void* handle_client(void* args)
        dprintf(k->client_fd,"you provided an invalid room size for our hotel :(\n");
        close(k->client_fd);
         free(k);
+        client_finished();
         return NULL;
     }
 
@@ -137,11 +185,32 @@ void* handle_client(void* args)
     }
     close(k->client_fd);
     free(k);
+    client_finished();
+    return NULL;
+}
+void* handle_sigint(void* args)
+{
+    sigset_t* mask = args;
+    int sig;
+    sigwait(mask,&sig);
+
+    pthread_mutex_lock(&stop_mutex);
+    stop = 1;
+    pthread_mutex_unlock(&stop_mutex);
     return NULL;
 }
 int main(void)
 {
     signal(SIGPIPE,SIG_IGN); // ignoruje jak klient sie rozlaczy
+
+    sigset_t mask;
+    sigemptyset(&mask);
+    sigaddset(&mask,SIGINT);
+    pthread_sigmask(SIG_BLOCK,&mask,NULL);
+
+    pthread_t signal_thread;
+    pthread_create(&signal_thread,NULL,handle_sigint,&mask);
+
     int fd = socket(AF_INET, SOCK_STREAM, 0);
     if (fd == -1) ERR("socket");
 
@@ -165,9 +234,10 @@ int main(void)
         pthread_mutex_init(&room_mutexes[i],NULL);
     }
 
-    while(1)
+    while(wait_for_fd(fd))
     {
         int client = accept(fd,NULL,NULL);
+        if(client == -1) continue;
         printf("New client\n");
         pthread_t client_id;
         struct client_args* client_arg = malloc(sizeof(struct client_args));
@@ -175,8 +245,30 @@ int main(void)
         client_arg->mutexes = room_mutexes;
         client_arg->room_count = room_number;
         client_arg->rooms = rooms;
-        pthread_create(&client_id,NULL,handle_client,client_arg);
+        client_started();
+        if(pthread_create(&client_id,NULL,handle_client,client_arg) != 0)
+        {
+            close(client);
+            free(client_arg);
+            client_finished();
+            continue;
+        }
         pthread_detach(client_id);
-        
     }
+
+    printf("Server is shutting down\n");
+    close(fd);
+    pthread_join(signal_thread,NULL);
+
+    // rooms can be freed only when no client uses them
+    pthread_mutex_lock(&stop_mutex);
+    while(active_clients > 0) pthread_cond_wait(&clients_done,&stop_mutex);
+    pthread_mutex_unlock(&stop_mutex);
+
+    for(int i=0;i<room_number;i++)
+    {
+        pthread_mutex_destroy(&room_mutexes[i]);
+    }
+    free_rooms(rooms);
+    return 0;
 }
