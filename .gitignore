@@ -478,5 +478,17 @@ $RECYCLE.BIN/
 # Windows shortcuts
 *.lnk
 
+# C build results
+*.o
+*.dSYM/
+/server
+/server-asan
+/server-tsan
+/Recepcja
+
+# Reservations saved by the server
+/recepdata.txt
+/recepdata.txt.tmp
+
 # Vim temporary swap files
 *.swp

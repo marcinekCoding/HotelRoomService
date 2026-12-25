@@ -21,9 +21,13 @@ klient ──TCP──> accept() ──> osobny wątek ──> szukanie pokoju �
 ## Uruchomienie
 
 ```
-gcc -Wall -Wextra -pthread -o server Recepcja.c
+make
 ./server
 ```
+
+`make asan` i `make tsan` budują wersje, które wykrywają błędy pamięci i wyścigi między wątkami.
+
+Kod jest podzielony na `server.c` (sieć, wątki, sygnały), `room.c` (pokoje) i `storage.c` (zapis i odczyt pliku).
 
 W drugim terminalu:
 
