@@ -84,7 +84,7 @@ static int read_client(int fd)
 
 static void update_file(const char* path, struct room* rooms, int count, pthread_mutex_t* mutexes)
 {
-    //lock mutexow
+    // lock mutexes
     for(int i=0;i<count;i++)
     {
         pthread_mutex_lock(&mutexes[i]);
