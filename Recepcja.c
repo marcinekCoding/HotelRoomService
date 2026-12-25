@@ -7,11 +7,13 @@
 #include <pthread.h>
 #include <signal.h>
 #include <poll.h>
+#include "Zapis.h"
 
 #define PORT 8080
 #define ERR(s) (perror(s), exit(EXIT_FAILURE))
 #define ROOM_SIZES 4
 #define POLL_MS 500
+#define DATAFILE "recepdata.txt"
 
 pthread_mutex_t stop_mutex = PTHREAD_MUTEX_INITIALIZER;
 pthread_cond_t clients_done = PTHREAD_COND_INITIALIZER;
@@ -52,12 +54,7 @@ int wait_for_fd(int fd)
 }
 
 
-enum room_size{
-    REGULAR,
-    FAMILY_SIZE,
-    APARTMENT,
-    PRESIDENT
-};
+
 const char* parse_size(enum room_size size)
 {
     switch(size){
@@ -68,11 +65,7 @@ const char* parse_size(enum room_size size)
     }
     return "unknown";
 }
-struct room{
-    int room_number;
-    int free; // 0-free 1-taken
-    enum room_size size;
-};
+
 
 struct client_args{
     pthread_mutex_t* mutexes;
@@ -126,6 +119,21 @@ int read_client(int fd)
         return -1;
     }
 }
+ void update_file(char* path,struct room* rooms,int count,pthread_mutex_t* mutexes)
+ {
+    //lock mutexow 
+    for(int i=0;i<count;i++)
+    {
+        pthread_mutex_lock(&mutexes[i]);
+    }
+    //zapis
+    write_to_file(path,rooms,count);
+    //unlock
+    for(int i=0;i<count;i++)
+    {
+        pthread_mutex_unlock(&mutexes[i]);
+    }
+ }
 void* handle_client(void* args)
 {
     struct client_args* k = args;
@@ -162,8 +170,9 @@ void* handle_client(void* args)
                     // and a message 
                     found = 1;
                     found_room_id = k->rooms[i].room_number;
+                    //zapis do pliku 
                     pthread_mutex_unlock(&k->mutexes[i]);
-                     found_size = room_size;
+                    found_size = room_size;
                     break;
                 }
             }
@@ -173,15 +182,16 @@ void* handle_client(void* args)
     }
     if(found==0){
         //return a message that everything is taken, the client has to wait 
-       dprintf(k->client_fd," unfortunately everything in our hotel is currently booked :(\n");
-
+        dprintf(k->client_fd," unfortunately everything in our hotel is currently booked :(\n");
+        
     }else{
-      if(found_size == requested_size)
-      {
-       dprintf(k->client_fd,"Here is the key to room: %d of size %s\n",found_room_id,parse_size(found_size));
-      }else{
-       dprintf(k->client_fd,"Here is a gift from the hotel, We upgraded your room: Here is the key to room: %d of size %s\n",found_room_id,parse_size(found_size));
-      }
+        update_file(DATAFILE,k->rooms,k->room_count,k->mutexes);
+        if(found_size == requested_size)
+        {
+            dprintf(k->client_fd,"Here is the key to room: %d of size %s\n",found_room_id,parse_size(found_size));
+        }else{
+            dprintf(k->client_fd,"Here is a gift from the hotel, We upgraded your room: Here is the key to room: %d of size %s\n",found_room_id,parse_size(found_size));
+        }
     }
     close(k->client_fd);
     free(k);
@@ -226,8 +236,13 @@ int main(void)
     if(bd == -1) ERR("bind");
 
     listen(fd,16);
-    int room_number = 5;
-    struct room* rooms = create_rooms(room_number);
+    int room_number;
+    struct room* rooms = read_from_file(DATAFILE,&room_number);
+    if(rooms == NULL)
+    {
+        room_number = 5;
+        rooms = create_rooms(room_number);
+    }
     pthread_mutex_t room_mutexes[room_number];
     for(int i=0;i<room_number;i++)
     {
@@ -269,6 +284,7 @@ int main(void)
     {
         pthread_mutex_destroy(&room_mutexes[i]);
     }
+    write_to_file(DATAFILE,rooms,room_number);
     free_rooms(rooms);
     return 0;
 }
