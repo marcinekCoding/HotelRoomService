@@ -1,41 +1,38 @@
-# Hotel: wielowątkowy serwer TCP w C
+# Hotel: a multithreaded TCP server in C
 
-Serwer rezerwacji pokoi napisany w C na gniazdach POSIX, bez zewnętrznych bibliotek. Klient łączy się przez sieć, wybiera rozmiar pokoju i dostaje numer wolnego pokoju. Wielu klientów może rezerwować jednocześnie, a żaden pokój nie trafi do dwóch osób.
+A room booking server written in C with POSIX sockets and no external libraries. A client connects over the network, picks a room size and gets the number of a free room. Many clients can book at the same time, and no room is ever given to two people.
 
-Powstał na moim własnym serwerze: starym komputerze, na którym zainstalowałem Debiana.
+It runs on my own server: an old computer on which I installed Debian.
 
-## Jak to działa
+## How it works
 
 ```
-klient ──TCP──> accept() ──> osobny wątek ──> szukanie pokoju ──> odpowiedź
-                                                   │
-                                          mutex na każdy pokój
+client ──TCP──> accept() ──> separate thread ──> room search ──> reply
+                                                     │
+                                            one mutex per room
 ```
 
-- Każdy klient ma własny wątek, więc jeden wolny klient nie blokuje pozostałych.
-- Każdy pokój ma własny mutex, więc różne pokoje można rezerwować równocześnie.
-- Gdy brakuje pokoju w wybranym rozmiarze, klient dostaje większy.
-- Ctrl+C zamyka serwer: czekający klienci dostają wiadomość, a zasoby są zwalniane.
-- Rezerwacje są zapisywane do pliku `recepdata.txt` i wracają po restarcie serwera.
+- Every client has its own thread, so one slow client does not block the others.
+- Every room has its own mutex, so different rooms can be booked at the same time.
+- If no room of the chosen size is free, the client gets a bigger one.
+- Every booking gets a random 3-digit PIN, which will be needed to check out.
+- Ctrl+C shuts the server down: waiting clients get a message and all resources are released.
+- Bookings are saved to `recepdata.txt` and restored when the server restarts.
 
-## Uruchomienie
+## Getting started
 
 ```
 make
 ./server
 ```
 
-`make asan` i `make tsan` budują wersje, które wykrywają błędy pamięci i wyścigi między wątkami.
-
-Kod jest podzielony na `server.c` (sieć, wątki, sygnały), `room.c` (pokoje) i `storage.c` (zapis i odczyt pliku).
-
-W drugim terminalu:
+In another terminal:
 
 ```
 nc 127.0.0.1 8080
 ```
 
-Serwer wita gościa i wypisuje dostępne rozmiary. Wpisz numer i Enter: `0` zwykły, `1` rodzinny, `2` apartament, `3` prezydencki.
+The server greets the guest and lists the room sizes. Type a number and press Enter:
 
 ```
 Welcome to our hotel! Please choose a room size:
@@ -45,51 +42,63 @@ Welcome to our hotel! Please choose a room size:
 3 - presidential
 Your choice: 2
 Here is the key to room: 3 of size apartment
+Your PIN for check-out: 482
 ```
 
-## Plik z rezerwacjami
+`make asan` and `make tsan` build versions that detect memory errors and data races between threads.
 
-Pierwsza linia to liczba pokoi, a każda następna to jeden pokój: numer, zajęty (`0` lub `1`), rozmiar.
+## Code structure
+
+| File | Contents |
+|---|---|
+| `server.c` | network, threads, signals |
+| `room.c` | rooms |
+| `storage.c` | saving and loading the bookings file |
+
+## Bookings file
+
+The first line is the number of rooms. Every other line describes one room: number, taken (`0` or `1`), size, PIN (`0` if the room is free).
 
 ```
 3
-0 0 2
-1 1 0
-2 0 3
+0 0 2 0
+1 1 0 482
+2 0 3 0
 ```
 
-Gdy pliku nie ma, serwer losuje 5 pokoi. Plik powstaje w katalogu, z którego uruchomiono serwer. Żeby zwolnić wszystkie pokoje, zatrzymaj serwer i usuń plik.
+If the file does not exist, the server creates 5 rooms of random sizes. The file is saved in the directory the server was started from. To free all rooms, stop the server and delete the file.
 
-## Problemy, które rozwiązałem
+## Problems I solved
 
-**Dwie osoby w jednym pokoju.** Sprawdzenie, czy pokój jest wolny, i jego zajęcie odbywają się pod jednym mutexem. Rozdzielone pozwoliłyby dwóm wątkom zająć ten sam pokój.
+**Two people in one room.** Checking that a room is free and taking it happen under the same mutex. If they were separate, two threads could take the same room.
 
-**Wątki nadpisujące sobie dane.** Argumenty wątku na stosie pętli byłyby nadpisywane przez kolejnego klienta. Każdy klient ma więc własną strukturę na stercie, którą zwalnia jego wątek.
+**Threads overwriting each other's data.** Thread arguments kept on the stack of the main loop would be overwritten by the next client. Each client therefore has its own structure on the heap, freed by its thread.
 
-**Wolny klient blokujący pokój.** Odpowiedź jest wysyłana dopiero po zwolnieniu mutexa.
+**A slow client blocking a room.** The reply is sent only after the mutex is released.
 
-**Zamykanie w trakcie rezerwacji.** Osobny wątek odbiera SIGINT przez `sigwait` i ustawia flagę `stop`. Główna pętla używa `poll` z limitem czasu, więc nie utknie w `accept`. Pamięć pokoi jest zwalniana dopiero, gdy licznik aktywnych klientów spadnie do zera.
+**Shutting down during a booking.** A separate thread receives SIGINT with `sigwait` and sets a `stop` flag. The main loop uses `poll` with a timeout, so it never gets stuck in `accept`. The rooms are freed only when the number of active clients drops to zero.
 
-**Rezerwacja znikająca po awarii.** Plik jest zapisywany po każdej rezerwacji, zanim klient dostanie klucz. Dane trafiają najpierw do pliku tymczasowego, który przez `rename` zastępuje stary, więc przerwany zapis nie niszczy poprzednich danych.
+**Bookings lost after a crash.** The file is saved after every booking, before the client gets the key. The data first goes to a temporary file, which then replaces the old one with `rename`, so an interrupted save does not destroy the previous data.
 
-**Zakleszczenie przy zapisie.** Zapis blokuje mutexy wszystkich pokoi, zawsze w tej samej kolejności. Wątek zwalnia wcześniej mutex swojego pokoju, bo inaczej czekałby sam na siebie.
+**Deadlock while saving.** Saving locks the mutexes of all rooms, always in the same order. The thread releases the mutex of its own room first, because otherwise it would wait for itself.
 
-**Serwer, który nie wstawał bez klawiatury.** Po odłączeniu monitora i klawiatury serwer znikał z sieci. Przyczyną nie była sieć: BIOS zatrzymywał start i czekał na klawisz F1.
+**A server that would not start without a keyboard.** After I unplugged the monitor and keyboard, the server disappeared from the network. The network was not the cause: the BIOS stopped the boot and waited for the F1 key.
 
-## Serwer
+## Hardware
 
-- Debian 13 na Intel Core i7-2600K, 16 GB RAM
-- zdalne zarządzanie przez SSH z kluczem Ed25519
+- Debian 13 on an Intel Core i7-2600K with 16 GB of RAM
+- remote access over SSH with an Ed25519 key
 
-## Ograniczenia
+## Limitations
 
-- Zajętego pokoju nie da się zwolnić przez serwer.
-- Połączenie nie jest szyfrowane, więc serwer działa tylko w sieci lokalnej.
+- A taken room cannot be released through the server yet.
+- The connection is not encrypted, so the server is used only on a local network.
+- PINs are stored in the bookings file as plain text.
 
-## Plany
+## Roadmap
 
-- [x] praca bez limitu klientów
-- [x] uruchamianie jako usługa systemd
-- [x] zapis rezerwacji do pliku
-- [ ] wymeldowanie, czyli zwalnianie pokoju
-- [ ] obsługa HTTP, czyli rezerwacja z przeglądarki
+- [x] no limit on the number of clients
+- [x] running as a systemd service
+- [x] saving bookings to a file
+- [ ] check-out with a PIN
+- [ ] HTTP support for booking from a browser
