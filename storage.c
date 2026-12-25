@@ -23,7 +23,7 @@ void write_to_file(const char* path, const struct room* rooms, int count)
     fprintf(file,"%d\n",count);
     for(int i=0;i<count;i++)
     {
-        fprintf(file,"%d %d %d\n",rooms[i].room_number,rooms[i].taken,(int)rooms[i].size);
+        fprintf(file,"%d %d %d %d\n",rooms[i].room_number,rooms[i].taken,(int)rooms[i].size,rooms[i].pin);
     }
 
     int failed = ferror(file) || fflush(file) != 0 || fsync(fileno(file)) == -1;
@@ -69,12 +69,14 @@ struct room* read_from_file(const char* path, int* count)
     int i = 0;
     while(i < room_count && fgets(line,sizeof(line),file) != NULL)
     {
-        int number, taken, size;
-        if(sscanf(line,"%d %d %d",&number,&taken,&size) != 3) bad_file(path);
+        int number, taken, size, pin;
+        if(sscanf(line,"%d %d %d %d",&number,&taken,&size,&pin) != 4) bad_file(path);
         if(taken < 0 || taken > 1 || size < 0 || size >= ROOM_SIZES) bad_file(path);
+        if(pin < 0 || (taken && pin == 0) || (!taken && pin != 0)) bad_file(path);
         rooms[i].room_number = number;
         rooms[i].taken = taken;
         rooms[i].size = size;
+        rooms[i].pin = pin;
         i++;
     }
     fclose(file);

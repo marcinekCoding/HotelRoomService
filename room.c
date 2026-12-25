@@ -24,6 +24,7 @@ struct room* create_rooms(int n)
         rooms[i].room_number = i;
         rooms[i].taken = 0;
         rooms[i].size = rand()%ROOM_SIZES;
+        rooms[i].pin = 0;
     }
     return rooms;
 }

@@ -71,6 +71,11 @@ static void write_options(int fd)
     dprintf(fd,"Your choice: ");
 }
 
+static int get_pin(void)
+{
+    return 100 + (int)arc4random_uniform(900);
+}
+
 static int read_client(int fd)
 {
     char buffer[1024];
@@ -97,7 +102,24 @@ static void update_file(const char* path, struct room* rooms, int count, pthread
         pthread_mutex_unlock(&mutexes[i]);
     }
 }
-
+static int release_room (struct client_args* k,int room_number)
+{
+    if(room_number >= k->room_count || room_number < 0)
+    {
+        return -1; // nie ma takiego pokoju
+    }
+    pthread_mutex_lock(&k->mutexes[room_number]);
+    if(k->rooms[room_number].taken == 0)
+    {
+        pthread_mutex_unlock(&k->mutexes[room_number]);
+        return 1; // room is already free
+    }else{
+        k->rooms[room_number].taken = 0;
+        k->rooms[room_number].pin = 0;
+    }
+    pthread_mutex_unlock(&k->mutexes[room_number]);
+    return 0; // room is now free
+}
 static void* handle_client(void* args)
 {
     struct client_args* k = args;
@@ -122,6 +144,7 @@ static void* handle_client(void* args)
     int found = 0;
     int found_room_id = -1;
     int found_size = -1;
+    int found_pin = 0;
     for(int size=requested_size; size<ROOM_SIZES && !found; size++)
     {
         for(int i=0;i<k->room_count && !found;i++)
@@ -132,9 +155,11 @@ static void* handle_client(void* args)
                 k->rooms[i].taken = 1;
                 //return the room number and size to the client
                 // and a message
+                k->rooms[i].pin = get_pin();
                 found = 1;
                 found_room_id = k->rooms[i].room_number;
                 found_size = size;
+                found_pin = k->rooms[i].pin;
             }
             pthread_mutex_unlock(&k->mutexes[i]);
         }
@@ -150,6 +175,7 @@ static void* handle_client(void* args)
             dprintf(k->client_fd,"Here is a gift from the hotel, We upgraded your room: ");
         }
         dprintf(k->client_fd,"Here is the key to room: %d of size %s\n",found_room_id,parse_size(found_size));
+        dprintf(k->client_fd,"Your PIN for check-out: %d\n",found_pin);
     }
     close(k->client_fd);
     free(k);

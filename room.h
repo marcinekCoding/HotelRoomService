@@ -14,6 +14,7 @@ struct room{
     int room_number;
     int taken; // 0-free 1-taken
     enum room_size size;
+    int pin; //0-room free
 };
 
 const char* parse_size(enum room_size size);
